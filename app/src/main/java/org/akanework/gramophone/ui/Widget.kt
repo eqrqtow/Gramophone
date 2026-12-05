@@ -100,6 +100,26 @@ class LyricWidgetProvider : AppWidgetProvider() {
             if (Build.VERSION.SDK_INT < 36)
                 appWidgetManager.updateAppWidget(appWidgetId, null)
             appWidgetManager.updateAppWidget(appWidgetId, views)
+            // FIX (Android 12+): the whole RemoteCollectionItems adapter is rebuilt on every
+            // lyric line, which resets the ListView to position 0. The setScrollPosition()
+            // above is applied in the very same transaction, i.e. right after the adapter
+            // swap, when the list has no children yet -- RemoteViews implements it as
+            // smoothScrollToPosition(), and AbsListView.PositionScroller.start() returns
+            // early in that case ("Can't scroll without children"), so the scroll is
+            // silently dropped. Send it once more as a separate partial update, after the
+            // host had a chance to lay out the new collection. This is the same workaround
+            // 1.0.17 used in RemoteViewsFactory.onDataSetChanged().
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                service?.getCurrentLyricIndex(true)?.let { lyricIndex ->
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        appWidgetManager.partiallyUpdateAppWidget(
+                            appWidgetId,
+                            RemoteViews(context.packageName, R.layout.lyric_widget).apply {
+                                setScrollPosition(R.id.list_view, lyricIndex)
+                            })
+                    }, 200)
+                }
+            }
         }
     }
 
